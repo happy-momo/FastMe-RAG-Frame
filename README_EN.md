@@ -1,334 +1,296 @@
-# FastMe RAG
+<div align="center">
+
+# ⚙️ FastMe RAG
+
+**A lightweight, pluggable RAG framework built for manufacturing**
+
+*面向制造业的轻量化、可插拔检索增强生成框架*
+
+Turn equipment manuals, maintenance logs, shop-floor work orders and process SOPs into a **searchable, traceable, askable** factory knowledge base.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%20%7C%203.11-blue.svg)](https://www.python.org/downloads/)
 [![CI](https://img.shields.io/github/actions/workflow/status/happy-momo/FastMe-RAG-Frame/ci.yml?branch=frame-0.2)](https://github.com/happy-momo/FastMe-RAG-Frame/actions)
+[![Stars](https://img.shields.io/github/stars/happy-momo/FastMe-RAG-Frame?style=social)](https://github.com/happy-momo/FastMe-RAG-Frame/stargazers)
+[![LangChain](https://img.shields.io/badge/LangChain-powered-1C3C3C.svg)](https://www.langchain.com/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-**FastMe RAG** is a lightweight, pluggable Retrieval-Augmented Generation (RAG) framework purpose-built for manufacturing. It is designed for factory equipment manuals, operation logs, workshop work orders, and process SOPs, providing scene-aware Q&A, automatic industrial metadata extraction, and multi-vector-store support.
+[中文](README.md) · [Quick Start](docs/QUICKSTART_EN.md) · [Architecture](docs/ARCHITECTURE_EN.md) · [API Reference](docs/API_REFERENCE_EN.md) · [Developer Guide](docs/DEVELOPER_GUIDE_EN.md) · [Live Animation](https://happy-momo.github.io/FastMe-RAG-Frame/assets/animation/)
 
-> 📖 [中文 README](README.md) | 📖 [Documentation](docs/README.md) | 📖 [Examples](examples/README.md)
+<!-- Rendered live with three.js (docs/assets/animation/), exported frame-by-frame to this GIF; click for the interactive WebGL version -->
+[![FastMe RAG pipeline animation: manufacturing documents → smart splitting & metadata extraction → vector store → scene-aware retrieval → grounded LLM answer](docs/assets/pipeline.gif)](https://happy-momo.github.io/FastMe-RAG-Frame/assets/animation/)
+
+<sub>▲ 8-second seamless loop · rendered live with three.js · <a href="https://happy-momo.github.io/FastMe-RAG-Frame/assets/animation/">click for the interactive 3D version</a></sub>
+
+</div>
+
+---
+
+## 📌 Table of Contents
+
+- [Why FastMe RAG](#-why-fastme-rag)
+- [Up and Running in 30 Seconds](#-up-and-running-in-30-seconds)
+- [Key Features](#-key-features)
+- [How It Works](#-how-it-works)
+- [Document Types & Scenes](#-document-types--scenes)
+- [Chatbot Demo](#-chatbot-demo-one-command-docker)
+- [Advanced Usage](#-advanced-usage)
+- [Configuration](#-configuration)
+- [Deployment](#-deployment)
+- [Project Structure](#-project-structure)
+- [Testing & Quality](#-testing--quality)
+- [Roadmap](#-roadmap)
+- [FAQ](#-faq)
+- [Contributing & License](#-contributing)
+
+---
+
+## 🤔 Why FastMe RAG
+
+Generic RAG frameworks treat every document as plain text — but factory documents are not plain text: logs have timestamps, manuals have chapters and device models, work orders have production lines and QC results, SOPs have process-step dependencies. **Split at the wrong boundary and retrieval answers the wrong question.**
+
+FastMe RAG solves three manufacturing-specific problems:
+
+| Pain point | FastMe RAG's answer |
+|------------|---------------------|
+| 🔪 Generic chunking destroys industrial document structure | **4 manufacturing-aware splitters**: logs by timestamp, manuals by chapter, work orders by order ID, SOPs by process step with previous-step context binding |
+| 🎯 Retrieval can't filter by device / line / fault code | **Automatic industrial metadata extraction** (device_id / line_id / fault_code / work_order_id…) + unified filter syntax: native filtering on Chroma, adaptive post-filtering on FAISS |
+| 🧩 Swapping vector stores / models requires code changes | **Config-driven pluggable architecture**: switch Chroma ↔ FAISS, any HuggingFace embedding, any OpenAI-compatible LLM via YAML/.env — zero code changes |
+
+Great for: equipment maintenance knowledge bases, fault-diagnosis assistants, process Q&A bots, quality traceability systems — any RAG scenario needing **self-hosted deployment + Chinese industrial corpora**.
+
+---
+
+## ⚡ Up and Running in 30 Seconds
+
+```bash
+pip install git+https://github.com/happy-momo/FastMe-RAG-Frame.git
+cp .env.example .env   # fill in your LLM endpoint & API key
+```
+
+```python
+from app_factory import FastMeRAG
+
+rag = FastMeRAG()                                  # reads .env automatically
+rag.ingest("equipment_manual.pdf", doc_type="manual")  # one line: split → metadata → embed
+result = rag.chat("How to handle spindle overheating alarm?", scene="fault_diagnosis")
+
+print(result["answer"])                            # grounded answer
+print(result["sources"][0]["score"])               # source snippets + similarity scores
+```
+
+> 💡 Want to see it in action first? Jump to the [Chatbot Demo](#-chatbot-demo-one-command-docker) — a full Q&A service with UI, one Docker command away.
 
 ---
 
 ## ✨ Key Features
 
-- 🏭 **Manufacturing-specific splitters**: four built-in splitters (logs, manuals, work orders, SOPs) that chunk documents based on industrial structure.
-- 🔍 **Scene-aware Q&A**: built-in scenes for fault diagnosis, manual query, and work order trace, routing questions to the right knowledge base.
-- 🏷️ **Industrial metadata extraction**: auto-extracts device ID, line ID, fault code, work order ID, and other industrial fields to improve retrieval precision.
-- 🔌 **Pluggable architecture**: built on LangChain; embeddings, vector stores, and LLM are all config-driven and swappable.
-- 🗃️ **Multi vector store**: bundled adapters for Chroma (persistent) and FAISS (high-speed), with metadata filtering.
-- ⚙️ **Config-driven**: scenes, prompt templates, and field labels are defined in YAML — extend without touching code.
-- 🌐 **Internationalization**: built-in Chinese and English, configurable field labels.
-- 💬 **Streaming output**: streaming Q&A for faster first-token and better UX.
+- 🏭 **Manufacturing-aware splitters** — structured splitting for logs / manuals / work orders / SOPs; oversized chunks auto-sub-split with parent linkage
+- 🏷️ **Industrial metadata extraction** — YAML-configurable regex rules for device ID, line ID, fault code, work order ID, material ID
+- 🎯 **Scene-aware Q&A** — fault diagnosis / manual query / work-order trace / general Q&A, auto-routing to the right knowledge scope & prompt template
+- 🔍 **Unified metadata filtering** — `filters={"device_id": "EQ001"}` behaves identically across stores; FAISS uses adaptive multiplied recall + post-filtering
+- 🗃️ **Dual vector stores** — Chroma (persistent, native filtering) and FAISS (fast, restart recovery, upsert dedup)
+- 💬 **Streaming + multi-session memory** — SSE-friendly streaming; per-session concurrency locks so users never block each other
+- 🌐 **Bilingual (zh/en)** — field labels, prompts and source display switch with one call
+- ⚙️ **Fully config-driven** — scenes, prompt templates, chunk sizes, extraction rules all in YAML, plus runtime extension APIs
+- 🔌 **Pluggable architecture** — factory + registry + adapter patterns; add splitters / vector stores / scenes without touching framework code
 
 ---
 
-## 🚀 Chatbot Demo (`chatbot-demo` branch)
+## 🧭 How It Works
 
-This repository also provides a **ready-to-use RAG Chatbot service template** on the `chatbot-demo` branch. Built on the FastMe RAG framework with **Vue 3 + FastAPI + Docker Compose**, it fully demonstrates the framework's core capabilities and is ready for validation and secondary development.
+```
+              IngestPipeline                                ChatPipeline
+   ┌────────────────────────────────────┐      ┌──────────────────────────────────────┐
+   │ load → split → enrich metadata → embed │      │ question → route → filter → prompt → LLM │
+   └──────────────────┬─────────────────┘      └──────────────────┬───────────────────┘
+                      ▼                                           ▼
+              ┌───────────────────────┐                  ┌─────────────────────┐
+              │  Chroma   /   FAISS   │ ◀──── retrieve ── │ SceneAwareRetriever │
+              └───────────────────────┘                  └─────────────────────┘
+```
 
-<img width="1907" height="861" alt="image" src="https://github.com/user-attachments/assets/47d53a28-869e-49fb-a69a-2781b6bd6c9f" />
+| Component | Location | Responsibility |
+|-----------|----------|----------------|
+| `FastMeRAG` | [app_factory.py](app_factory.py) | Factory entry: load config, assemble components, bind APIs |
+| `IngestPipeline` | [core/ingest_pipeline.py](core/ingest_pipeline.py) | load → split → metadata → embed → persist |
+| `ChatPipeline` | [core/chat_pipeline.py](core/chat_pipeline.py) | route → retrieve → prompt → LLM → sources / memory / streaming |
+| `SceneAwareRetriever` | [retrievers/scene_aware.py](retrievers/scene_aware.py) | Unifies scene config with vector-store retrieval |
+| `IndustrialMetadataExtractor` | [manufacturing/metadata_extractor.py](manufacturing/metadata_extractor.py) | Regex extraction of industrial fields (hot-extensible) |
+| `SceneRouter` | [routers/scene_router.py](routers/scene_router.py) | scene → doc_type / filters / prompt template |
 
-<img width="1891" height="880" alt="image" src="https://github.com/user-attachments/assets/f4c1e929-820f-4148-bae5-8567164e91b2" />
+Full call chains and design trade-offs: [Architecture Guide](docs/ARCHITECTURE_EN.md).
 
-| Feature | Description |
-|---------|-------------|
-| 💬 Streaming chat | SSE typewriter effect, first token appears immediately |
-| 📄 Document upload | Drag-and-drop PDF/DOCX/TXT/LOG/MD, choose type and ingest |
-| 🧵 Multi-session memory | Create / switch / delete sessions based on framework `session_id` |
-| 🎯 Scene selection | fault_diagnosis / manual_query / work_order_trace / default |
-| 🔍 Source tracing | Answers with source snippets and similarity scores |
+---
+
+## 📚 Document Types & Scenes
+
+### Document types (`doc_type`)
+
+| Type | Splitter | Strategy | Typical documents |
+|------|----------|----------|-------------------|
+| `"log"` | `LogSplitter` | Split at line-leading timestamps, 600 chars default | Fault logs, system logs |
+| `"manual"` | `ManualSplitter` | Chinese chapter / numeric / "Chapter" boundaries + device-model detection | Operation & repair manuals, spec sheets |
+| `"business"` | `BusinessSplitter` | Split by work-order ID + extract line/station/material/QC fields | QC sheets, production records, work orders |
+| `"sop"` | `SopSplitter` | Split by process step + BOM/parameters + previous-step summary binding | Work instructions, BOM, process flows |
+
+Supported formats: **PDF / DOCX / TXT / LOG / MD**. All chunk sizes overridable via `chunking.by_type`.
+
+### Built-in scenes (`scene`)
+
+| Scene | Purpose | Retrieval scope |
+|-------|---------|-----------------|
+| `"fault_diagnosis"` | Fault diagnosis | log |
+| `"manual_query"` | Manual lookup | manual |
+| `"work_order_trace"` | Work-order tracing | business |
+| `"default"` | General Q&A | all |
+
+Scenes live in [config/scenes.yaml](config/scenes.yaml); `doc_type` accepts lists (auto `$in`), and `rag.add_scene()` adds scenes at runtime.
+
+---
+
+## 🚀 Chatbot Demo (One-Command Docker)
+
+The [`chatbot-demo`](https://github.com/happy-momo/FastMe-RAG-Frame/tree/chatbot-demo) branch ships a **ready-to-run RAG chatbot service**: Vue 3 + FastAPI + Docker Compose, zero framework code changes.
+
+<div align="center">
+<img width="900" alt="FastMe RAG chatbot demo UI: streaming chat and document upload" src="https://github.com/user-attachments/assets/47d53a28-869e-49fb-a69a-2781b6bd6c9f" />
+<img width="900" alt="FastMe RAG chatbot source tracing: answers with source snippets and similarity scores" src="https://github.com/user-attachments/assets/f4c1e929-820f-4148-bae5-8567164e91b2" />
+</div>
+
+| Feature | Details |
+|---------|---------|
+| 💬 Streaming chat | SSE typewriter effect, instant first token |
+| 📄 Document upload | Drag & drop PDF/DOCX/TXT/LOG/MD, pick type, ingest |
+| 🧵 Multi-session memory | Create / switch / delete sessions via framework `session_id` |
+| 🎯 Scene selection | Switch among the four built-in scenes |
+| 🔍 Source tracing | Answers with source snippets & similarity scores |
 
 ```bash
-git checkout chatbot-demo          # switch to demo branch
+git checkout chatbot-demo
 cp backend/.env.example .env       # configure your LLM endpoint
-docker compose up --build          # one-click start
+docker compose up --build          # one command
 # Frontend http://localhost:8080 | API docs http://localhost:8000/docs
 ```
 
-The demo **does not modify framework source at all**: `backend/app/core/rag.py` wraps `FastMeRAG` as an HTTP service via a `RAGManager` singleton with thread-lock serialization.
-
 ---
 
-## 🧭 Architecture
+## 🛠 Advanced Usage
 
-```
-                    ┌──────────────────────────────────────┐
-user question ────▶ │              FastMeRAG               │  factory entry
-                    │  ┌──────────────┐  ┌───────────────┐ │
-                    │  │ IngestPipeline│  │  ChatPipeline │ │  ingest / chat pipelines
-                    │  └──────┬───────┘  └──────┬────────┘ │
-                    │         └────────┬────────┘          │
-                    │          SceneAwareRetriever         │  scene-aware retrieval
-                    │                   │                  │
-                    │          VectorStoreFactory          │
-                    │             │      │                 │
-                    │     ChromaAdapter  FAISSAdapter      │  vector stores
-                    └──────────────────────────────────────┘
-```
-
-Core modules:
-
-| Component | File | Responsibility |
-|-----------|------|----------------|
-| `FastMeRAG` | `app_factory.py` | Factory entry: loads config and assembles all components |
-| `IngestPipeline` | `core/ingest_pipeline.py` | Ingest pipeline: load → split → embed → store |
-| `ChatPipeline` | `core/chat_pipeline.py` | Chat pipeline: scene routing → retrieval → prompt → LLM → sources |
-| `SceneAwareRetriever` | `retrievers/scene_aware.py` | Scene-aware retriever binding scene config to vector store |
-| `IndustrialMetadataExtractor` | `manufacturing/metadata_extractor.py` | Industrial metadata extractor |
-
----
-
-## 📦 Installation
-
-```bash
-pip install git+https://github.com/happy-momo/FastMe-RAG-Frame.git
-```
-
-Or install locally in editable mode (includes dev dependencies):
-
-```bash
-git clone https://github.com/happy-momo/FastMe-RAG-Frame.git
-cd FastMe-RAG-Frame
-pip install -e ".[dev]"
-```
-
----
-
-## 🚀 Quick Start
-
-### 1. Configure
-
-Copy the environment template and edit it:
-
-```bash
-cp .env.example .env
-```
-
-Core configuration:
-
-```bash
-# LLM (OpenAI-compatible endpoint)
-FASTME_LLM_BASE_URL=http://localhost:8000/v1
-FASTME_LLM_API_KEY=your-api-key
-FASTME_LLM_MODEL=qwen-plus
-
-# Embedding model (local path or HuggingFace model name)
-FASTME_EMBEDDING_MODEL=BAAI/bge-m3
-
-# Vector store: chroma | faiss
-FASTME_VECTOR_STORE_TYPE=chroma
-```
-
-### 2. Use
+<details>
+<summary><b>📥 Batch ingestion & review preview</b></summary>
 
 ```python
-from app_factory import FastMeRAG
-
-rag = FastMeRAG()  # reads .env automatically
-rag.ingest("equipment_manual.pdf", doc_type="manual")      # ingest
-result = rag.chat("How do I handle an equipment alarm?", scene="fault_diagnosis")
-print(result["answer"])
-```
-
----
-
-## 📖 Framework Usage Guide
-
-### Ingest documents `ingest()`
-
-```python
-result = rag.ingest(
-    file_path: str,              # required; PDF/DOCX/TXT/LOG/MD
-    doc_type: str,               # required; log/manual/business/sop
-    extra_metadata: dict = None, # extra metadata injected into all chunks
-    require_review: bool = False # if True, preview chunks without storing
-)
-# result = {"status": "success", "doc_id": ..., "chunks_count": N}
-```
-
-Batch-ingest an entire folder:
-
-```python
+# Ingest a whole folder (single-file failures don't abort the batch)
 results = rag.batch_ingest(
     folder_path="./logs",
     doc_type="log",
-    extra_metadata={"project": "Line A"},     # shared metadata for all files
-    file_extensions=[".log"]                   # extension filter
+    extra_metadata={"project": "Line A"},   # shared metadata for all files
+    file_extensions=[".log"],
 )
-# [{"status": "success", ...}, {"status": "error", "file": "...", "error": "..."}]
-```
 
-### Scene-aware Q&A `chat()`
+# Preview chunks without ingesting (human-review flow)
+preview = rag.ingest("process_sop.docx", doc_type="sop", require_review=True)
+# preview = {"status": "waiting_review", "chunks": [...]}
+```
+</details>
+
+<details>
+<summary><b>🔍 Filtered retrieval & streaming</b></summary>
 
 ```python
+# Multi-condition AND filtering: only this device's logs
 result = rag.chat(
-    question="What faults does device E001 have?",
+    "Any faults on E001?",
     scene="fault_diagnosis",
-    filters={"device_id": "EQ001"},   # filter conditions, retrieve only this device
-    top_k=5                           # retrieval count; defaults to scene config
+    filters={"device_id": "EQ001"},
+    top_k=5,
 )
-# result = {"answer": str, "sources": [{"score": 0.95, "preview": "...", ...}], "scene": str}
-```
 
-`filters` supports single and multiple conditions (AND); FAISS implements the same filtering as "retrieve + post-filter", retrieving `top_k × post_filter_multiplier` results first.
-
-### Streaming Q&A `chat_stream()`
-
-```python
-for chunk in rag.chat_stream("How do I handle an alarm?", scene="fault_diagnosis"):
+# Streaming output (SSE / typewriter effect)
+for chunk in rag.chat_stream("How to handle equipment alarms?", scene="fault_diagnosis"):
     print(chunk, end="", flush=True)
 ```
 
-### Conversation memory
+Chroma uses native `$and` filtering; FAISS uses multiplied recall + application-level post-filtering (starts at 5×, auto-doubles up to 50×). Identical filter semantics across stores; scores normalized to `(0, 1]`.
+</details>
+
+<details>
+<summary><b>🧵 Multi-session conversation memory</b></summary>
 
 ```python
-rag.create_memory("user_001", max_turns=10)          # create session memory
-result = rag.chat_with_memory("What fault does E001 have?", session_id="user_001", scene="fault_diagnosis")
-memory = rag.get_memory("user_001")                  # view history
-rag.clear_memory("user_001")                         # clear a session
+rag.create_memory("user_001", max_turns=10)
+result = rag.chat_with_memory("Any faults on E001?", session_id="user_001", scene="fault_diagnosis")
+rag.get_memory("user_001")     # inspect history
+rag.clear_memory("user_001")   # clear session
 ```
 
-### Configuration loading
+Serialized within a session to preserve history order; **different sessions run retrieval and LLM calls concurrently**. Empty-answer fallback text is never saved to memory.
+</details>
+
+<details>
+<summary><b>🧩 Runtime extensions: scenes / extraction rules / custom splitters</b></summary>
 
 ```python
-# Load from a YAML config file
+# Add a scene at runtime (no code changes / restart)
+rag.add_scene(name="custom_scene", doc_type="log",
+              prompt_template="fault_diagnosis", top_k=10)
+
+# Add a metadata extraction rule
+rag.add_metadata_rule(field="device_model",
+                      patterns=[r"Model[：:\s]*([A-Z0-9\-]+)"])
+
+# Switch language
+rag.set_language("en")
+```
+
+Custom splitters: subclass `BaseSplitter`, implement `split()`, register in `SplitterRegistry`. Full walkthrough in the [Developer Guide](docs/DEVELOPER_GUIDE_EN.md).
+</details>
+
+---
+
+## ⚙️ Configuration
+
+Three loading styles, pick one:
+
+```python
+rag = FastMeRAG()                                     # .env / environment variables
 rag = FastMeRAG.from_config("./config/fastme_chroma.yaml")
-
-# Load from config dict, or override partial values
-rag = FastMeRAG.from_config(
-    "./config/fastme_chroma.yaml",
-    overrides={"vector_store": {"config": {"collection_name": "new_coll"}}}
-)
+rag = FastMeRAG.from_config(cfg_dict, overrides={...})  # dict + partial overrides
 ```
 
-Configuration priority: **config file > environment variable > code default**.
+Core environment variables (full list in [.env.example](.env.example)):
 
----
+```bash
+FASTME_LLM_BASE_URL=http://localhost:8000/v1   # OpenAI-compatible endpoint
+FASTME_LLM_API_KEY=your-api-key
+FASTME_LLM_MODEL=qwen-plus
+FASTME_EMBEDDING_MODEL=BAAI/bge-m3             # HF model name or local path
+FASTME_VECTOR_STORE_TYPE=chroma                # chroma | faiss
+```
 
-## 📚 Supported Document Types
+**Configuration priority (highest to lowest)**:
 
-| Document type | `doc_type` | Splitter | Typical use |
-|---------------|------------|----------|-------------|
-| Operation log | `"log"` | `LogSplitter` | Equipment fault logs, system logs |
-| Equipment manual | `"manual"` | `ManualSplitter` | Operator manual, repair manual, spec sheet |
-| Work order | `"business"` | `BusinessSplitter` | QC forms, production records, work orders |
-| Process SOP | `"sop"` | `SopSplitter` | Work instructions, BOM docs, process flow |
+- `FastMeRAG()` (no config passed): explicit env vars (`FASTME_*` and legacy aliases) > config file pointed to by `FASTME_CONFIG` > code defaults
+- `FastMeRAG(config)` / `from_config(config, overrides)`: overrides > explicitly passed config > code defaults (no env-var overlay; `${VAR}` placeholders inside YAML are still expanded)
 
----
-
-## 🎯 Built-in Scenes
-
-| Scene | `scene` | Description | Document type |
-|-------|---------|-------------|---------------|
-| Fault diagnosis | `"fault_diagnosis"` | Diagnose based on operation logs | log |
-| Manual query | `"manual_query"` | Query equipment manuals / tech docs | manual |
-| Work order trace | `"work_order_trace"` | Trace work orders / production records | business |
-| Default Q&A | `"default"` | General Q&A | all |
-
-Scenes are configured in `config/scenes.yaml` and support both single and multiple document types (`doc_type` lists auto-convert to the `$in` operator).
+All configs pass Pydantic contract validation — **invalid configs fail fast at load time**, never at runtime.
 
 ---
 
 ## 🚢 Deployment
 
-### Option 1: Integrate as a Python library (recommended)
+**Option 1: embed as a Python library (recommended)** — instantiate `FastMeRAG` inside your FastAPI / Flask / Django service as the RAG engine; see the `RAGManager` wrapper in the [chatbot demo](https://github.com/happy-momo/FastMe-RAG-Frame/tree/chatbot-demo).
 
-Install and call it from your own service:
+**Option 2: one-command Docker Compose** — use the `chatbot-demo` branch (above). Notes:
 
-```python
-# in your service code
-from app_factory import FastMeRAG
-
-app_state = {"rag": None}
-
-def get_rag():
-    if app_state["rag"] is None:
-        app_state["rag"] = FastMeRAG(config={...})   # or .env / YAML
-    return app_state["rag"]
-```
-
-Suitable as the RAG engine behind FastAPI / Flask / Django services.
-
-### Option 2: Docker one-click Chatbot (`chatbot-demo` branch)
-
-```bash
-git checkout chatbot-demo
-cp backend/.env.example .env        # configure LLM endpoint & embedding strategy
-docker compose up --build           # one-click start
-# Frontend http://localhost:8080 | Backend http://localhost:8000/docs
-```
-
-| Config | Description |
-|--------|-------------|
-| `FASTME_LLM_BASE_URL` | OpenAI-compatible endpoint; use `host.docker.internal` to reach the host from a container |
-| `FASTME_LLM_API_KEY` | must be non-empty; fill `not-needed` for auth-free services |
-| `FASTME_LLM_MODEL` | model name, e.g. `qwen-plus` / `llama3.2` |
+| Variable | Notes |
+|----------|-------|
+| `FASTME_LLM_BASE_URL` | Use `host.docker.internal` to reach the host from containers |
+| `FASTME_LLM_API_KEY` | Must be non-empty; use `not-needed` for unauthenticated servers |
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` (auto-download) or local path `/app/models/bge-m3` |
 
-> After changing the embedding model, run `docker compose down -v` to clear volumes and rebuild.
-
----
-
-## 🔧 Secondary Development
-
-### Add a scene (dynamic API)
-
-No framework changes needed — add it at runtime:
-
-```python
-rag.add_scene(
-    name="custom_scene",
-    doc_type="log",
-    prompt_template="fault_diagnosis",   # reuse an existing prompt template
-    top_k=10,
-    description="custom scene"
-)
-# then use it
-result = rag.chat("...", scene="custom_scene")
-```
-
-### Add a scene (YAML config)
-
-Append to `config/scenes.yaml`:
-
-```yaml
-scenes:
-  comprehensive_search:
-    doc_type:            # multiple doc types: match multiple knowledge bases
-      - log
-      - manual
-    prompt_template: comprehensive
-    top_k: 10
-    description: "comprehensive search - logs + manuals"
-```
-
-### Add a custom metadata extraction rule
-
-```python
-rag.add_metadata_rule(
-    field="device_model",
-    patterns=[r"model[:\s]*([A-Z0-9\-]+)"],
-    description="extract device model"
-)
-```
-
-### Add a custom Splitter
-
-Extend `BaseSplitter` and register it:
-
-```python
-from splitters.base import BaseSplitter, SplitterRegistry
-
-class MySplitter(BaseSplitter):
-    def __init__(self, max_chunk_size: int = 1000):
-        super().__init__(max_chunk_size)
-    def split(self, document):
-        # implement your splitting logic, return chunk list
-        return [...]
-```
-
-> For the full guide see [DEVELOPER_GUIDE_EN.md](docs/DEVELOPER_GUIDE_EN.md).
+> ⚠️ After changing the embedding model, run `docker compose down -v` to reset volumes (vector dimensions are incompatible).
 
 ---
 
@@ -336,36 +298,97 @@ class MySplitter(BaseSplitter):
 
 ```
 FastMe-RAG-Frame/
-├── app_factory.py          # Main framework entry (FastMeRAG class)
-├── core/                   # Data models, ingest/chat pipelines
-├── vector_stores/          # Vector stores (Chroma / FAISS)
-├── retrievers/             # Scene-aware retriever
-├── splitters/              # Document splitters
-├── manufacturing/          # Industrial metadata extraction
-├── routers/                # Scene router
-├── adapters/               # Prompt adapter, document loader
-├── config/                 # YAML configs (scenes, prompts, field labels)
-├── examples/               # Usage examples
-└── tests/                  # Unit tests
+├── app_factory.py          # FastMeRAG factory entry
+├── core/                   # data models + ingest/chat pipelines
+├── splitters/              # 4 manufacturing splitters + registry
+├── manufacturing/          # industrial metadata extraction
+├── vector_stores/          # Chroma / FAISS adapters & retrievers
+├── retrievers/             # scene-aware retriever
+├── routers/                # scene routing
+├── adapters/               # prompt assembly / document loading
+├── config/                 # YAML: scenes/prompts/labels/rules
+├── docs/                   # bilingual docs + animation assets
+├── examples/               # runnable examples
+└── tests/                  # unit + integration tests
 ```
 
 ---
 
-## 🧪 Running Tests
+## 🧪 Testing & Quality
 
 ```bash
-python -m pytest tests/ -v                # run all tests
-python -m pytest tests/test_splitters.py  # specific module
+pip install -e ".[dev]"
+python -m pytest tests/ -v -m "not needs_model"   # offline suite (same as CI)
+python -m pytest tests/ -v                        # full suite (local embedding model required)
 ```
+
+- ✅ CI matrix: Python 3.10 / 3.11, offline mode prevents model-download hangs
+- ✅ Coverage: config validation, splitters, scene routing, dual vector stores, filter semantics, memory concurrency, persistence recovery
+- ✅ Regression tests for real defects: Chinese regex extraction, cross-session concurrency throughput, fail-fast contracts
+
+---
+
+## 🗺 Roadmap
+
+- [x] Four manufacturing splitters + industrial metadata extraction
+- [x] Chroma / FAISS dual backends + unified filter semantics
+- [x] Scene routing + zh/en bilingual + streaming + multi-session memory
+- [x] Docker chatbot demo template
+- [ ] Milvus / Qdrant adapters (config contract already reserved)
+- [ ] Hybrid retrieval (BM25 + vectors) and reranking
+- [ ] LangChain 2.0 memory API migration
+- [ ] Retrieval-quality benchmark on Chinese manufacturing corpora
+
+Grab a roadmap item — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## ❓ FAQ
+
+<details>
+<summary><b>Does it work without a GPU?</b></summary>
+
+Yes. Embeddings run on CPU by default (`device: cpu`), FAISS uses faiss-cpu. bge-m3 on CPU ingests dozens of chunks per second; retrieval is millisecond-level. Set `device: cuda` to accelerate when a GPU is available.
+</details>
+
+<details>
+<summary><b>Which LLMs are supported?</b></summary>
+
+Any OpenAI-compatible endpoint: Qwen, DeepSeek, GPT, or local models via Ollama / vLLM / LM Studio. Just set `FASTME_LLM_BASE_URL` + `FASTME_LLM_MODEL`.
+</details>
+
+<details>
+<summary><b>Chroma or FAISS?</b></summary>
+
+Chroma: native metadata filtering, automatic persistence — best when filtering is frequent. FAISS: faster retrieval, memory-friendly, application-level post-filtering; explicit persistence (handled by the framework). Identical APIs — switch with one config line.
+</details>
+
+<details>
+<summary><b>Is my data safe? Are documents uploaded anywhere?</b></summary>
+
+The framework runs fully locally: parsing, splitting, embedding and storage all stay on your machine/server. Only the Q&A prompt (question + retrieved snippets) is sent to your configured LLM endpoint — use a local LLM for a fully offline pipeline.
+</details>
 
 ---
 
 ## 🤝 Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [developer guide](docs/DEVELOPER_GUIDE_EN.md).
+Issues and PRs are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Developer Guide](docs/DEVELOPER_GUIDE_EN.md) first.
 
----
+If FastMe RAG helps your project, **please give it a ⭐ Star** — it's the biggest motivation for more manufacturing developers to discover it.
+
+[![Star History Chart](https://api.star-history.com/svg?repos=happy-momo/FastMe-RAG-Frame&type=Date)](https://star-history.com/#happy-momo/FastMe-RAG-Frame&Date)
 
 ## 📄 License
 
 [MIT](LICENSE) © gail peng
+
+---
+
+<div align="center">
+
+**Made with care for the Manufacturing Industry**
+
+<sub>Keywords: RAG framework · retrieval-augmented generation · manufacturing knowledge base · industrial document Q&A · LangChain · Chroma · FAISS · fault diagnosis · SOP · self-hosted LLM</sub>
+
+</div>

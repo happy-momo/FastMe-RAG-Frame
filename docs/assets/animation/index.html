@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>FastMe RAG — Manufacturing Knowledge Pipeline</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #060913; }
+  #app { width: 100vw; height: 100vh; display: block; }
+</style>
+</head>
+<body>
+<canvas id="app"></canvas>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* =========================================================================
+ * FastMe RAG 流水线可视化 / Manufacturing RAG pipeline visualization
+ * 8 秒无缝循环：文档流 → 拆解 → 元数据 → 向量库 → 场景路由 → 检索 → LLM → 答案
+ * Deterministic 8s seamless loop: docs → split → metadata → vectors →
+ * scene routing → retrieval → LLM → grounded answer
+ * ========================================================================= */
+
+const W = 1280, H = 640, LOOP = 8.0;
+const params = new URLSearchParams(location.search);
+const FIXED_T = params.has('t') ? parseFloat(params.get('t')) : null;
+
+/* ---------- palette (GitHub dark industrial) ---------- */
+const COL = {
+  bg: 0x060913,
+  log: 0xffa657,       // amber  - logs
+  manual: 0x58a6ff,    // blue   - manuals
+  business: 0x3fb950,  // green  - work orders
+  sop: 0xbc8cff,       // purple - SOP
+  cyan: 0x39c5cf,      // pipeline / question
+  gold: 0xf2cc60,      // answer
+  grid: 0x16233d,
+  dim: 0x2a3b5c,
+};
+
+/* ---------- deterministic rng ---------- */
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rng = mulberry32(20261215);
+
+/* ---------- renderer / scene / camera ---------- */
+const canvas = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+canvas.style.width = '100vw'; canvas.style.height = '100vh';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COL.bg);
+scene.fog = new THREE.FogExp2(COL.bg, 0.016);
+
+const camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 200);
+
+scene.add(new THREE.AmbientLight(0x8899bb, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(6, 12, 8);
+scene.add(key);
+const rim = new THREE.PointLight(COL.cyan, 30, 40);
+rim.position.set(3.2, 4, -3);
+scene.add(rim);
+
+/* ---------- helpers ---------- */
+const ease = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+// periodic gaussian pulse (seamless across loop boundary)
+function pulse(t, center, width) {
+  let d = Math.abs(t - center); d = Math.min(d, LOOP - d);
+  return Math.exp(-(d * d) / (2 * width * width));
+}
+function bezier(p0, p1, p2, t, out) {
+  const u = 1 - t;
+  out.set(
+    u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+    u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
+    u * u * p0.z + 2 * u * t * p1.z + t * t * p2.z
+  );
+  return out;
+}
+
+/* ---------- glow sprite texture ---------- */
+function glowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const GLOW = glowTexture();
+function makeGlow(color, size) {
+  const m = new THREE.SpriteMaterial({
+    map: GLOW, color, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const s = new THREE.Sprite(m); s.scale.setScalar(size);
+  return s;
+}
+
+/* ---------- text label sprites ---------- */
+function labelSprite(text, { size = 44, color = '#e6edf3', sub = null, subColor = '#8b949e' } = {}) {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d');
+  const font = `600 ${size}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+  g.font = font;
+  const wMain = g.measureText(text).width;
+  const subFont = `400 ${Math.round(size * 0.62)}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+  g.font = subFont;
+  const wSub = sub ? g.measureText(sub).width : 0;
+  c.width = Math.ceil(Math.max(wMain, wSub)) + 28;
+  c.height = sub ? size * 2.1 : size * 1.5;
+  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,0.9)'; g.shadowBlur = 10;
+  g.fillStyle = color;
+  g.fillText(text, c.width / 2, sub ? size * 0.62 : c.height / 2);
+  if (sub) {
+    g.font = subFont; g.fillStyle = subColor;
+    g.fillText(sub, c.width / 2, size * 1.55);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false,
+  }));
+  const scale = 0.0075;
+  sp.scale.set(c.width * scale, c.height * scale, 1);
+  return sp;
+}
+
+/* ---------- floor grid + stars ---------- */
+const grid = new THREE.GridHelper(90, 60, COL.grid, COL.grid);
+grid.position.y = -2.2;
+grid.material.transparent = true; grid.material.opacity = 0.55;
+scene.add(grid);
+
+{
+  const n = 420, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    pos[i * 3] = (rng() - 0.5) * 90;
+    pos[i * 3 + 1] = rng() * 26 - 2;
+    pos[i * 3 + 2] = (rng() - 0.5) * 60 - 12;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const stars = new THREE.Points(geo, new THREE.PointsMaterial({
+    color: 0x4a6a9a, size: 0.07, transparent: true, opacity: 0.75,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  scene.add(stars);
+}
+
+/* ---------- title ---------- */
+const title = labelSprite('FastMe RAG', { size: 66, color: '#e6edf3' });
+title.position.set(0, 6.55, -2);
+title.scale.multiplyScalar(1.15);
+scene.add(title);
+const subtitle = labelSprite('制造业知识库 · 场景化检索增强生成', { size: 34, color: '#39c5cf', sub: 'Manufacturing Knowledge · Scene-Aware Retrieval-Augmented Generation', subColor: '#8b949e' });
+subtitle.position.set(0, 5.55, -2);
+scene.add(subtitle);
+
+/* =========================================================================
+ * NODE 1 — 文档源 / Document sources (left)
+ * ========================================================================= */
+const docTypes = [
+  { name: '运维日志', en: 'LOG', color: COL.log, y: 3.3 },
+  { name: '设备手册', en: 'MANUAL', color: COL.manual, y: 1.6 },
+  { name: '车间工单', en: 'WORK ORDER', color: COL.business, y: -0.1 },
+  { name: '工艺 SOP', en: 'SOP', color: COL.sop, y: -1.8 },
+];
+const DOC_X = -10.9;
+const docGroups = [];
+for (const dt of docTypes) {
+  const grp = new THREE.Group();
+  grp.position.set(DOC_X, dt.y, 0);
+  // stacked "pages"
+  for (let i = 0; i < 3; i++) {
+    const page = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 1.35, 0.045),
+      new THREE.MeshStandardMaterial({
+        color: 0x11182b, emissive: dt.color, emissiveIntensity: 0.12,
+        metalness: 0.3, roughness: 0.5,
+      })
+    );
+    page.position.set(i * 0.12 - 0.12, i * 0.07 - 0.07, -i * 0.1);
+    page.rotation.z = -0.05 + i * 0.05;
+    grp.add(page);
+    const edge = new THREE.LineSegments(
+      new THREE.EdgesGeometry(page.geometry),
+      new THREE.LineBasicMaterial({ color: dt.color, transparent: true, opacity: 0.85 })
+    );
+    edge.position.copy(page.position); edge.rotation.copy(page.rotation);
+    grp.add(edge);
+  }
+  const gl = makeGlow(dt.color, 2.6); gl.position.z = -0.4; gl.material.opacity = 0.28;
+  grp.add(gl);
+  const lb = labelSprite(dt.name, { size: 40, color: '#e6edf3', sub: dt.en });
+  lb.position.set(0, -1.15, 0.2);
+  grp.add(lb);
+  scene.add(grp);
+  docGroups.push({ grp, dt, glow: gl });
+}
+
+/* =========================================================================
+ * NODE 2 — 拆解 + 元数据抽取 / Splitter + metadata extractor
+ * ========================================================================= */
+const SPLIT_POS = new THREE.Vector3(-6.4, 0.8, 0);
+const splitter = new THREE.Group();
+splitter.position.copy(SPLIT_POS);
+{
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(1.0, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0x0d1526, emissive: COL.cyan, emissiveIntensity: 0.55,
+      metalness: 0.7, roughness: 0.25,
+    })
+  );
+  splitter.add(core);
+  splitter.userData.core = core;
+  const wire = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.OctahedronGeometry(1.35, 0)),
+    new THREE.LineBasicMaterial({ color: COL.cyan, transparent: true, opacity: 0.6 })
+  );
+  splitter.add(wire); splitter.userData.wire = wire;
+  const gl = makeGlow(COL.cyan, 4.2); gl.material.opacity = 0.35;
+  splitter.add(gl); splitter.userData.glow = gl;
+  const lb = labelSprite('智能拆解 · 元数据抽取', { size: 42, sub: 'Splitter + Industrial Metadata' });
+  lb.position.set(0, -2.1, 0);
+  splitter.add(lb);
+}
+scene.add(splitter);
+
+/* metadata tag chips orbiting the splitter */
+const chipTexts = ['device_id', 'fault_code', 'line_id', 'work_order_id'];
+const chips = chipTexts.map((txt, i) => {
+  const sp = labelSprite(txt, { size: 30, color: '#39c5cf' });
+  sp.material.opacity = 0;
+  scene.add(sp);
+  return { sp, phase: i / chipTexts.length };
+});
+
+/* =========================================================================
+ * NODE 3 — 向量库 / Vector store (instanced lattice)
+ * ========================================================================= */
+const VS_POS = new THREE.Vector3(1.8, 0.9, -0.5);
+const NX = 7, NY = 5, NZ = 4, SPACING = 0.62;
+const COUNT = NX * NY * NZ;
+const vsGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+// instanceColor 同时调制漫反射与自发光：用 MeshBasicMaterial 保证暗格显色、命中格发亮
+// instanceColor modulates both diffuse & emissive; MeshBasicMaterial keeps dim cells colored
+const vsMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const lattice = new THREE.InstancedMesh(vsGeo, vsMat, COUNT);
+const latticeInfo = [];
+{
+  const m = new THREE.Matrix4();
+  const c = new THREE.Color();
+  const palette = [COL.log, COL.manual, COL.business, COL.sop];
+  let k = 0;
+  for (let x = 0; x < NX; x++) for (let y = 0; y < NY; y++) for (let z = 0; z < NZ; z++) {
+    const p = new THREE.Vector3(
+      VS_POS.x + (x - (NX - 1) / 2) * SPACING,
+      VS_POS.y + (y - (NY - 1) / 2) * SPACING,
+      VS_POS.z + (z - (NZ - 1) / 2) * SPACING
+    );
+    m.setPosition(p);
+    lattice.setMatrixAt(k, m);
+    const base = new THREE.Color(palette[Math.floor(rng() * 4)]).multiplyScalar(0.5);
+    lattice.setColorAt(k, base);
+    latticeInfo.push({ pos: p, base, hit: -1, idx: k });
+    k++;
+  }
+}
+scene.add(lattice);
+const vsLabel = labelSprite('向量知识库', { size: 42, sub: 'Chroma · FAISS' });
+vsLabel.position.set(VS_POS.x, VS_POS.y - 2.35, VS_POS.z);
+scene.add(vsLabel);
+const vsGlow = makeGlow(COL.cyan, 7.5);
+vsGlow.position.copy(VS_POS); vsGlow.material.opacity = 0.16;
+scene.add(vsGlow);
+
+/* =========================================================================
+ * NODE 4 — 场景路由环 / Scene router ring (around lattice)
+ * ========================================================================= */
+const ring = new THREE.Mesh(
+  new THREE.TorusGeometry(3.1, 0.035, 8, 96),
+  new THREE.MeshBasicMaterial({ color: COL.cyan, transparent: true, opacity: 0.5 })
+);
+ring.position.copy(VS_POS);
+ring.rotation.x = Math.PI / 2.6;
+scene.add(ring);
+const sceneNames = ['fault_diagnosis', 'manual_query', 'work_order_trace', 'default'];
+const sceneChips = sceneNames.map((txt, i) => {
+  const sp = labelSprite(txt, { size: 30, color: '#9db4d0' });
+  scene.add(sp);
+  return { sp, angle: (i / sceneNames.length) * Math.PI * 2, txt };
+});
+
+/* =========================================================================
+ * NODE 5 — LLM 核心 / LLM core (right)
+ * ========================================================================= */
+const LLM_POS = new THREE.Vector3(8.8, 1.4, 0);
+const llm = new THREE.Group();
+llm.position.copy(LLM_POS);
+{
+  const core = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.05, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0x1a1508, emissive: COL.gold, emissiveIntensity: 0.3,
+      metalness: 0.4, roughness: 0.35, flatShading: true,
+    })
+  );
+  llm.add(core); llm.userData.core = core;
+  const wire = new THREE.LineSegments(
+    new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(1.45, 1)),
+    new THREE.LineBasicMaterial({ color: COL.gold, transparent: true, opacity: 0.35 })
+  );
+  llm.add(wire); llm.userData.wire = wire;
+  const gl = makeGlow(COL.gold, 4.2); gl.material.opacity = 0.22;
+  llm.add(gl); llm.userData.glow = gl;
+  const lb = labelSprite('LLM 生成 · 溯源', { size: 42, sub: 'Grounded Answer + Sources' });
+  lb.position.set(0, -2.2, 0);
+  llm.add(lb);
+}
+scene.add(llm);
+
+/* answer card (appears near LLM late in the loop) */
+const answerCard = new THREE.Group();
+{
+  const c = document.createElement('canvas'); c.width = 560; c.height = 240;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(13,21,38,0.92)';
+  g.strokeStyle = 'rgba(242,204,96,0.8)'; g.lineWidth = 3;
+  const r = 22;
+  g.beginPath(); g.roundRect(4, 4, 552, 232, r); g.fill(); g.stroke();
+  g.fillStyle = '#f2cc60';
+  g.font = '600 34px "Segoe UI","Microsoft YaHei",sans-serif';
+  g.fillText('✓ 回答已生成', 36, 62);
+  g.fillStyle = '#e6edf3';
+  g.font = '400 30px "Segoe UI","Microsoft YaHei",sans-serif';
+  g.fillText('主轴过热报警：检查冷却液流量，', 36, 118);
+  g.fillText('参照手册 §4.2 更换滤芯。', 36, 160);
+  g.fillStyle = '#8b949e';
+  g.font = '400 26px "Segoe UI","Microsoft YaHei",sans-serif';
+  g.fillText('sources: manual.pdf §4.2 · score 0.93', 36, 210);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(560 * 0.008, 240 * 0.008, 1);
+  answerCard.add(sp);
+  answerCard.position.set(8.4, 4.5, 0.6);
+  answerCard.visible = false;
+  scene.add(answerCard);
+}
+
+/* =========================================================================
+ * 粒子系统 / Particle systems
+ * ========================================================================= */
+
+/* --- A. 文档→拆解器 流（4 色，各 3 粒） --- */
+const inflight = [];
+for (const { dt } of docGroups) {
+  const start = new THREE.Vector3(DOC_X + 0.8, dt.y, 0);
+  const ctrl = new THREE.Vector3((DOC_X + SPLIT_POS.x) / 2, (dt.y + SPLIT_POS.y) / 2 + 1.2, 1.2);
+  for (let i = 0; i < 3; i++) {
+    const sp = makeGlow(dt.color, 0.55);
+    scene.add(sp);
+    inflight.push({ sp, start, ctrl, end: SPLIT_POS, offset: i / 3 + rng() * 0.1, speed: 1 });
+  }
+}
+
+/* --- B. 拆解器→向量库 chunk 流（青白色小方块） --- */
+const chunkGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+const chunkMat = new THREE.MeshBasicMaterial({ color: 0x9be8f0 });
+const chunks = [];
+for (let i = 0; i < 14; i++) {
+  const mesh = new THREE.Mesh(chunkGeo, chunkMat.clone());
+  const target = latticeInfo[Math.floor(rng() * COUNT)];
+  const ctrl = new THREE.Vector3(
+    (SPLIT_POS.x + target.pos.x) / 2, Math.max(SPLIT_POS.y, target.pos.y) + 1.6 + rng(), (rng() - 0.5) * 2
+  );
+  scene.add(mesh);
+  chunks.push({ mesh, start: SPLIT_POS.clone(), ctrl, end: target.pos.clone(), offset: rng(), target });
+}
+
+/* --- C. 用户问题（青色大光点，从底部前景进入路由环） --- */
+const question = makeGlow(COL.cyan, 1.4);
+scene.add(question);
+const Q_START = new THREE.Vector3(-3.5, -3.4, 5.5);
+const Q_CTRL = new THREE.Vector3(-0.5, -2.2, 4.0);
+const qLabel = labelSprite('“EQ001 主轴过热报警怎么处理？”', { size: 30, color: '#39c5cf' });
+scene.add(qLabel);
+
+/* --- D. 命中向量→LLM 的检索光束（弧线管道，避免直线穿过点阵不可见） --- */
+const HIT_COUNT = 5;
+const hitIdx = [];
+while (hitIdx.length < HIT_COUNT) {
+  const i = Math.floor(rng() * COUNT);
+  if (!hitIdx.includes(i)) hitIdx.push(i);
+}
+const beams = hitIdx.map((i, bi) => {
+  const info = latticeInfo[i];
+  const ctrl = new THREE.Vector3(
+    (info.pos.x + LLM_POS.x) / 2,
+    Math.max(info.pos.y, LLM_POS.y) + 2.2 + bi * 0.35,
+    (info.pos.z + LLM_POS.z) / 2 + 1.6
+  );
+  const curve = new THREE.QuadraticBezierCurve3(info.pos.clone(), ctrl, LLM_POS.clone());
+  const tube = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 32, 0.03, 6, false),
+    new THREE.MeshBasicMaterial({
+      color: COL.gold, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  scene.add(tube);
+  const sp = makeGlow(COL.gold, 0.85);
+  scene.add(sp);
+  return { tube, sp, info, curve };
+});
+
+/* --- E. 环境浮尘 --- */
+const dust = [];
+for (let i = 0; i < 26; i++) {
+  const sp = makeGlow(0x3a5a8a, 0.16 + rng() * 0.12);
+  sp.material.opacity = 0.5;
+  scene.add(sp);
+  dust.push({
+    sp,
+    base: new THREE.Vector3((rng() - 0.5) * 30, rng() * 9 - 1.5, (rng() - 0.5) * 12 - 2),
+    phase: rng() * Math.PI * 2, amp: 0.3 + rng() * 0.5,
+  });
+}
+
+/* =========================================================================
+ * 时间轴 / Timeline (all periodic over LOOP)
+ * 0.0-8.0 文档流+chunk流（常驻）
+ * 3.2-4.6 问题进入 → 路由环高亮
+ * 4.6-5.4 检索：命中格点亮 + 金色光束
+ * 5.4-6.4 光束汇入 LLM → 核心脉冲
+ * 6.2-7.6 答案卡浮现 → 7.8 淡出（无缝循环）
+ * ========================================================================= */
+const tmpV = new THREE.Vector3();
+const tmpM = new THREE.Matrix4();
+const tmpC = new THREE.Color();
+
+function renderAt(t) {
+  /* camera: gentle periodic sway */
+  const ph = (t / LOOP) * Math.PI * 2;
+  camera.position.set(
+    Math.sin(ph) * 1.1,
+    3.6 + Math.sin(ph * 2) * 0.25,
+    17.5 + Math.cos(ph) * 0.6
+  );
+  camera.lookAt(0, 1.2, 0);
+
+  /* docs bob + glow breathe */
+  docGroups.forEach(({ grp, dt, glow }, i) => {
+    grp.position.y = dt.y + Math.sin(ph + i * 1.3) * 0.12;
+    grp.rotation.y = Math.sin(ph + i) * 0.08;
+    glow.material.opacity = 0.22 + 0.12 * Math.sin(ph * 2 + i);
+  });
+
+  /* splitter spin + pulse when chunks arrive */
+  splitter.userData.core.rotation.y = ph * 2;
+  splitter.userData.core.rotation.x = ph;
+  splitter.userData.wire.rotation.y = -ph;
+  const splitPulse = 0.5 + 0.25 * Math.sin(ph * 4);
+  splitter.userData.core.material.emissiveIntensity = splitPulse;
+  splitter.userData.glow.material.opacity = 0.28 + 0.12 * Math.sin(ph * 4);
+
+  /* metadata chips orbit & fade in mid-loop */
+  const chipVis = pulse(t, 2.0, 1.1);
+  chips.forEach(({ sp, phase }) => {
+    const a = ph + phase * Math.PI * 2;
+    sp.position.set(
+      SPLIT_POS.x + Math.cos(a) * 2.1,
+      SPLIT_POS.y + Math.sin(a * 2) * 0.5 + 1.2,
+      SPLIT_POS.z + Math.sin(a) * 1.4
+    );
+    sp.material.opacity = chipVis * 0.95;
+  });
+
+  /* A. doc → splitter particles (constant stream) */
+  for (const p of inflight) {
+    const u = ((t / LOOP) * 2 + p.offset) % 1;
+    bezier(p.start, p.ctrl, p.end, u, tmpV);
+    p.sp.position.copy(tmpV);
+    p.sp.material.opacity = Math.sin(u * Math.PI) * 0.95;
+    p.sp.scale.setScalar(0.4 + Math.sin(u * Math.PI) * 0.25);
+  }
+
+  /* B. splitter → lattice chunks; flash target cell on arrival */
+  for (const c of chunks) {
+    const u = ((t / LOOP) * 2 + c.offset) % 1;
+    bezier(c.start, c.ctrl, c.end, ease(u), tmpV);
+    c.mesh.position.copy(tmpV);
+    c.mesh.rotation.set(ph * 3, ph * 2, 0);
+    const vis = u < 0.96 ? 1 : (1 - u) / 0.04;
+    c.mesh.material.opacity = vis;
+    c.mesh.material.transparent = true;
+    if (u > 0.93) c.target.hit = t; // mark arrival time
+  }
+
+  /* lattice: base color + arrival flash + retrieval highlight */
+  const retrieveP = pulse(t, 5.0, 0.55);
+  for (const info of latticeInfo) {
+    tmpC.copy(info.base);
+    if (info.hit >= 0) {
+      let dtArr = t - info.hit; if (dtArr < 0) dtArr += LOOP;
+      const flash = Math.exp(-dtArr * 3.5);
+      tmpC.lerp(new THREE.Color(0xffffff), flash * 0.8);
+    }
+    if (hitIdx.includes(info.idx)) {
+      tmpC.lerp(new THREE.Color(COL.gold), retrieveP);
+    }
+    lattice.setColorAt(info.idx, tmpC);
+    const s = hitIdx.includes(info.idx) ? 1 + retrieveP * 0.9 : 1;
+    tmpM.makeScale(s, s, s); tmpM.setPosition(info.pos);
+    lattice.setMatrixAt(info.idx, tmpM);
+  }
+  lattice.instanceColor.needsUpdate = true;
+  lattice.instanceMatrix.needsUpdate = true;
+
+  /* router ring rotation; scene chips orbit; active scene highlight */
+  ring.rotation.z = ph * 0.5;
+  const routeP = pulse(t, 4.2, 0.5);
+  ring.material.opacity = 0.35 + routeP * 0.6;
+  sceneChips.forEach(({ sp, angle, txt }) => {
+    const a = angle + ph * 0.5;
+    sp.position.set(
+      VS_POS.x + Math.cos(a) * 3.7,
+      VS_POS.y + Math.sin(a) * 3.7 * Math.cos(Math.PI / 2.6),
+      VS_POS.z + Math.sin(a) * 3.7 * Math.sin(Math.PI / 2.6) + 1.9
+    );
+    const active = txt === 'fault_diagnosis' ? routeP : 0;
+    sp.material.opacity = 0.7 + active * 0.3;
+  });
+
+  /* C. question particle: enters at 3.2, reaches ring ~4.4, fades */
+  const qU = clamp01((t - 3.2) / 1.3);
+  const qFade = t > 4.5 ? clamp01(1 - (t - 4.5) / 0.4) : 1;
+  if (qU > 0 && qFade > 0 && t < 5.0) {
+    bezier(Q_START, Q_CTRL, VS_POS, ease(qU), tmpV);
+    question.position.copy(tmpV);
+    question.material.opacity = Math.min(qU * 4, 1) * qFade;
+    qLabel.position.set(tmpV.x, tmpV.y - 0.75, tmpV.z);
+    qLabel.material.opacity = Math.min(qU * 3, 1) * qFade * 0.95;
+  } else {
+    question.material.opacity = 0;
+    qLabel.material.opacity = 0;
+  }
+
+  /* D. retrieval beams: hits → LLM during 4.7-6.2 */
+  const beamP = pulse(t, 5.35, 0.5);
+  beams.forEach(({ tube, sp, info, curve }, i) => {
+    tube.material.opacity = beamP * 0.85;
+    const u = clamp01((t - 4.7 - i * 0.09) / 1.1);
+    if (u > 0 && u < 1) {
+      curve.getPoint(ease(u), tmpV);
+      sp.position.copy(tmpV);
+      sp.material.opacity = Math.sin(u * Math.PI) * 0.95;
+    } else sp.material.opacity = 0;
+  });
+
+  /* E. LLM pulse as beams arrive; answer card 6.2-7.8 */
+  const llmP = pulse(t, 6.0, 0.5);
+  llm.userData.core.rotation.y = ph;
+  llm.userData.wire.rotation.y = -ph * 0.7;
+  llm.userData.core.material.emissiveIntensity = 0.3 + llmP * 0.7;
+  llm.userData.glow.material.opacity = 0.22 + llmP * 0.35;
+  llm.scale.setScalar(1 + llmP * 0.12);
+
+  const cardIn = clamp01((t - 6.2) / 0.5);
+  const cardOut = clamp01((7.85 - t) / 0.35);
+  const cardVis = Math.min(cardIn, cardOut);
+  answerCard.visible = cardVis > 0.01;
+  if (answerCard.visible) {
+    answerCard.children[0].material.opacity = cardVis;
+    answerCard.position.y = 4.3 + ease(cardIn) * 0.4;
+  }
+
+  /* dust drift */
+  for (const d of dust) {
+    d.sp.position.set(
+      d.base.x + Math.sin(ph + d.phase) * d.amp,
+      d.base.y + Math.cos(ph * 2 + d.phase) * d.amp * 0.6,
+      d.base.z
+    );
+  }
+
+  renderer.render(scene, camera);
+}
+
+/* ---------- fixed-time API for frame capture ---------- */
+// seek 后永久暂停 live 循环，避免 RAF 覆盖捕获帧 / seek freezes the live loop
+let frozen = FIXED_T !== null;
+window.__seek = (t) => { frozen = true; renderAt(((t % LOOP) + LOOP) % LOOP); return true; };
+window.__debug = () => ({
+  cardVisible: answerCard.visible,
+  cardOpacity: answerCard.children[0].material.opacity,
+  beamOpacity: beams[0].tube.material.opacity,
+});
+window.__ready = true;
+
+/* ---------- live mode ---------- */
+if (FIXED_T !== null) {
+  renderAt(FIXED_T);
+} else {
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => { if (!frozen) renderAt(clock.getElapsedTime() % LOOP); });
+}
+</script>
+</body>
+</html>

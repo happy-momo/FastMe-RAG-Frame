@@ -2,6 +2,14 @@
 
 欢迎使用 FastMe RAG 框架文档。本目录包含完整的框架文档，分为中文和英文两个版本。
 
+<div align="center">
+
+[![FastMe RAG 流水线动画](assets/pipeline-poster.png)](https://happy-momo.github.io/FastMe-RAG-Frame/assets/animation/)
+
+<sub>▲ 点击查看可交互 3D 动画（three.js 实时渲染）</sub>
+
+</div>
+
 ---
 
 ## 文档索引
@@ -14,6 +22,7 @@
 | [架构设计文档](ARCHITECTURE_CN.md) | 系统架构、模块解耦、调用链路详解 |
 | [开发者指南](DEVELOPER_GUIDE_CN.md) | 添加场景、Splitter、向量库的详细步骤 |
 | [API 参考文档](API_REFERENCE_CN.md) | 所有公开 API 的详细说明 |
+| [动画资产说明](assets/animation/README.md) | README 动画的源码、时间轴与再生成方法 |
 
 ### English Documentation
 
@@ -82,13 +91,15 @@ FASTME-RAG/
 
 - [GitHub 仓库](https://github.com/happy-momo/FastMe-RAG-Frame)
 - [问题反馈](https://github.com/happy-momo/FastMe-RAG-Frame/issues)
+- [在线交互动画](https://happy-momo.github.io/FastMe-RAG-Frame/assets/animation/)
+- [Chatbot 演示分支](https://github.com/happy-momo/FastMe-RAG-Frame/tree/chatbot-demo)
 
 ---
 
 ## 版本信息
 
-- 文档版本：1.0
-- 最后更新：2026-10
+- 文档版本：1.1
+- 最后更新：2026-12
 - 框架版本：见 pyproject.toml
 
 ---
