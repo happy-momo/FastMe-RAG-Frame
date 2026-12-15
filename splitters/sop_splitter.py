@@ -49,14 +49,14 @@ class SopSplitter(BaseSplitter):
         # 工序编号匹配模式
         self.process_patterns = [
             # 工序 X、第 X 工序
-            re.compile(r"^工序 ([一二三四五六七八九十\d]+)[：:\s]*(.*)$"),
+            re.compile(r"^工序\s*([一二三四五六七八九十\d]+)[：:\s]*(.*)$"),
             re.compile(r"^第\s*([一二三四五六七八九十\d]+)\s*道工序[：:\s]*(.*)$"),
             # Step 1, Stage 1
             re.compile(r"^(?:Step|Stage)\s*(\d+)[.:]?\s*(.*)$", re.IGNORECASE),
             # 数字编号：1.、1,
             re.compile(r"^(\d+)[.、:]\s*(.*)$"),
             # 作业步骤
-            re.compile(r"^作业步骤 ([一二三四五六七八九十\d]+)[：:\s]*(.*)$"),
+            re.compile(r"^作业步骤\s*([一二三四五六七八九十\d]+)[：:\s]*(.*)$"),
         ]
 
         # BOM 物料匹配模式

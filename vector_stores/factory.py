@@ -49,6 +49,10 @@ class VectorStoreFactory:
         >>> adapter = VectorStoreFactory.create("chroma", embeddings, config)
     """
 
+    # 已实现的向量库类型（与 config/types.py 的校验白名单保持一致）
+    # Implemented vector store types (kept in sync with config/types.py validation whitelist)
+    SUPPORTED_TYPES = ("chroma", "faiss")
+
     @staticmethod
     def create(
         vector_store_type: str,
@@ -106,5 +110,5 @@ class VectorStoreFactory:
         else:
             raise ValueError(
                 f"Unsupported vector store type: {vector_store_type}. "
-                f"Supported types: chroma, faiss"
+                f"Supported types: {', '.join(VectorStoreFactory.SUPPORTED_TYPES)}"
             )

@@ -214,8 +214,8 @@ def run_tests():
     q_a = "会话 A 的第一个问题"
     q_b = "会话 B 的第一个问题"
 
-    result_a = chat_with_retry(rag, question=q_a, session_id=SESSION_A, scene="default")
-    result_b = chat_with_retry(rag, question=q_b, session_id=SESSION_B, scene="default")
+    chat_with_retry(rag, question=q_a, session_id=SESSION_A, scene="default")
+    chat_with_retry(rag, question=q_b, session_id=SESSION_B, scene="default")
 
     mem_a = rag.get_memory(SESSION_A)
     mem_b = rag.get_memory(SESSION_B)

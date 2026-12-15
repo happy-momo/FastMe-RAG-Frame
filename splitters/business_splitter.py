@@ -49,45 +49,45 @@ class BusinessSplitter(BaseSplitter):
         # 工单编号匹配模式
         self.work_order_patterns = [
             # 工单 ID/工单编号
-            re.compile(r"工单 (?:ID|编号)?[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"工单\s*(?:ID|编号)?[：:\s]*([A-Za-z0-9\-_]+)"),
             # WO-xxx、WO#xxx、WOxxx
             re.compile(r"\b(WO[-_#]?\d{3,})\b", re.IGNORECASE),
             # 生产批号
-            re.compile(r"生产批 (?:号)?[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"生产批\s*(?:号)?[：:\s]*([A-Za-z0-9\-_]+)"),
             # 订单号
-            re.compile(r"订单 (?:号)?[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"订单\s*(?:号)?[：:\s]*([A-Za-z0-9\-_]+)"),
         ]
 
         # 产线匹配模式
         self.line_patterns = [
-            re.compile(r"产线 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"生产线 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"线体 [：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"产线[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"生产线[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"线体[：:\s]*([A-Za-z0-9\-_]+)"),
             re.compile(r"\b(LN[-_]?\d{3,})\b", re.IGNORECASE),
         ]
 
         # 工位匹配模式
         self.station_patterns = [
-            re.compile(r"工位 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"工站 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"站点 [：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"工位[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"工站[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"站点[：:\s]*([A-Za-z0-9\-_]+)"),
             re.compile(r"Station[：:\s]*([A-Za-z0-9\-_]+)", re.IGNORECASE),
         ]
 
         # 工序匹配模式
         self.process_patterns = [
-            re.compile(r"工序 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"工艺 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"制程 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"工序编号 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"第 ([一二三四五六七八九十\d]+) 道工序"),
+            re.compile(r"工序[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"工艺[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"制程[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"工序编号[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"第\s*([一二三四五六七八九十\d]+)\s*道工序"),
         ]
 
         # 物料号匹配模式
         self.material_patterns = [
-            re.compile(r"物料 (?:ID|编号 | 号)?[：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"物料编码 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"零件号 [：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"物料\s*(?:ID|编号|号)?[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"物料编码[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"零件号[：:\s]*([A-Za-z0-9\-_]+)"),
             re.compile(r"\b(MT[-_]?\d{3,})\b", re.IGNORECASE),
             re.compile(r"\b(MAT[-_]?\d{3,})\b", re.IGNORECASE),
         ]

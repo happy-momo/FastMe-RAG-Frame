@@ -19,7 +19,8 @@ class VectorStoreConfig(BaseModel):
     Vector Store Configuration
 
     Attributes:
-        type: 向量库类型 (chroma/faiss/milvus/qdrant/weaviate)
+        type: 向量库类型 (chroma/faiss)，与 VectorStoreFactory.SUPPORTED_TYPES 保持一致
+              / Vector store type (chroma/faiss), aligned with VectorStoreFactory.SUPPORTED_TYPES
         config: 向量库特定配置 (如 persist_directory / index_path)
     """
     model_config = {"extra": "allow"}
@@ -29,7 +30,12 @@ class VectorStoreConfig(BaseModel):
     @field_validator("type")
     @classmethod
     def _valid_type(cls, v):
-        valid = ("chroma", "faiss", "milvus", "qdrant", "weaviate")
+        # 仅允许工厂已实现的类型，确保非法配置在加载时即报错（fail-fast），
+        # 而非延迟到运行时创建组件时才失败
+        # Only factory-implemented types are allowed so invalid configs fail at load
+        # time instead of at component creation
+        from vector_stores.factory import VectorStoreFactory
+        valid = VectorStoreFactory.SUPPORTED_TYPES
         if v not in valid:
             raise ValueError(
                 f"Invalid vector_store.type: {v}. Valid types: {list(valid)}"

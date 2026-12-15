@@ -40,14 +40,16 @@ llm:
         with tempfile.NamedTemporaryFile(suffix='.yaml', delete=False, mode='w', encoding='utf-8') as f:
             f.write(config_content)
             f.flush()
-            
+
+        try:
             config = ConfigLoader.load(f.name)
-            
+
             assert config['vector_store']['type'] == 'chroma'
             assert config['vector_store']['config']['collection_name'] == 'test_coll'
             assert config['embedding']['model_name'] == 'BAAI/bge-m3'
             assert config['llm']['model_name'] == 'qwen-plus'
-            
+        finally:
+            # 先关闭句柄再删除，避免 Windows 下 WinError 32 / Close handle before unlink (Windows)
             Path(f.name).unlink()
 
     def test_load_json_config(self):
@@ -67,12 +69,14 @@ llm:
         with tempfile.NamedTemporaryFile(suffix='.json', delete=False, mode='w', encoding='utf-8') as f:
             json.dump(config_content, f)
             f.flush()
-            
+
+        try:
             config = ConfigLoader.load(f.name)
-            
+
             assert config['vector_store']['type'] == 'faiss'
             assert config['embedding']['model_name'] == 'BAAI/bge-m3'
-            
+        finally:
+            # 先关闭句柄再删除，避免 Windows 下 WinError 32 / Close handle before unlink (Windows)
             Path(f.name).unlink()
 
     def test_expand_env_vars(self):
@@ -319,14 +323,16 @@ llm:
         with tempfile.NamedTemporaryFile(suffix='.yaml', delete=False, mode='w', encoding='utf-8') as f:
             f.write(config_content)
             f.flush()
-            
+
+        try:
             config = ConfigLoader.load(
                 f.name,
                 overrides={'vector_store': {'config': {'collection_name': 'overridden_coll'}}}
             )
-            
+
             assert config['vector_store']['config']['collection_name'] == 'overridden_coll'
-            
+        finally:
+            # 先关闭句柄再删除，避免 Windows 下 WinError 32 / Close handle before unlink (Windows)
             Path(f.name).unlink()
 
     def test_file_not_found(self):
@@ -345,8 +351,10 @@ llm:
         with tempfile.NamedTemporaryFile(suffix='.txt', delete=False, mode='w', encoding='utf-8') as f:
             f.write("some content")
             f.flush()
-            
+
+        try:
             with pytest.raises(ValueError, match="Unsupported config file format"):
                 ConfigLoader.load(f.name)
-            
+        finally:
+            # 先关闭句柄再删除，避免 Windows 下 WinError 32 / Close handle before unlink (Windows)
             Path(f.name).unlink()

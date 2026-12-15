@@ -144,7 +144,7 @@ class TestP03LlmApiKeyResolution:
             with open(path, "r", encoding="utf-8") as f:
                 content = f.read()
             assert "${FASTME_LLM_API_KEY}" in content, \
-                f"{path} 应使用 ${FASTME_LLM_API_KEY} 而非 ${LLM_API_KEY}"
+                f"{path} 应使用 ${{FASTME_LLM_API_KEY}} 而非 ${{LLM_API_KEY}}"
 
 
 # =============================================================================
@@ -459,7 +459,6 @@ class TestP010ScoreSemanticNormalization:
         assert conv._distance_to_similarity(-1.0) == 1.0
 
     def test_to_fastme_results_normalizes_score(self):
-        from langchain_core.documents import Document
         conv = self._make_converter()
         # FAISS/Chroma 返回 (Document, L2距离)，距离越小越相关
         docs = [
@@ -476,7 +475,6 @@ class TestP010ScoreSemanticNormalization:
         """端到端：FAISS 真实检索的 score 落在 [0,1] 且按相关度降序"""
         from vector_stores.faiss import FAISSAdapter
         from vector_stores.faiss_retriever import FAISSRetriever
-        from langchain_core.documents import Document
 
         adapter = FAISSAdapter(embedding_function=embeddings, index_path=faiss_test_dir)
         retriever = FAISSRetriever(adapter)

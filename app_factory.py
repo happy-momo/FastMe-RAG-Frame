@@ -208,6 +208,9 @@ class FastMeRAG:
         # 1.5 校验配置契约(非法配置立即报错) / Validate config contract (invalid -> fail fast)
         ConfigLoader._validate_config(self.config)
 
+        # 1.6 应用日志级别配置 / Apply configured log level
+        self._apply_log_level()
+
         # 2. 创建核心组件 / Create core components
         self.embeddings = self._create_embeddings()
         self.vectorstore = self._create_vectorstore()
@@ -301,6 +304,27 @@ class FastMeRAG:
     # =========================================================================
     # 内部方法 - 配置加载 / Internal Methods - Configuration Loading
     # =========================================================================
+
+    def _apply_log_level(self) -> None:
+        """
+        将配置的 log_level 应用到框架 logger
+        Apply configured log_level to the framework logger
+
+        非法级别值仅告警并保持现状，不阻断初始化。
+        Invalid level values only produce a warning and keep the current level.
+        """
+        level_name = str(self.config.get("log_level", "INFO")).upper()
+        level = logging.getLevelName(level_name)
+        if isinstance(level, int):
+            logger.setLevel(level)
+            # 同步提升根 handler 级别，否则 DEBUG 记录会被 basicConfig 的 INFO handler 过滤
+            # Also lower root handler levels, otherwise DEBUG records are filtered
+            # by the INFO-level handler installed via basicConfig
+            for handler in logging.getLogger().handlers:
+                if handler.level > level:
+                    handler.setLevel(level)
+        else:
+            logger.warning(f"[配置] 无效的 log_level: {level_name}，保持当前日志级别")
 
     def _load_config(self, config: Optional[Union[Dict, str, Path]]) -> Dict[str, Any]:
         """

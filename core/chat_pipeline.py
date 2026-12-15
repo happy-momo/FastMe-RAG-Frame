@@ -98,8 +98,43 @@ class ChatPipeline:
         self.memories: Dict[str, ConversationBufferWindowMemory] = {}
         # 保存每个会话的 max_turns 配置
         self.memory_configs: Dict[str, int] = {}
-        # 记忆并发锁(保护 memories / memory_configs 读写原子性)
+        # 记忆并发锁(保护 memories / memory_configs / _session_locks 字典读写原子性)
         self._lock = threading.RLock()
+        # 会话级锁：同一会话内串行保证历史顺序，不同会话可并发调用 LLM
+        # Per-session locks: serialize within a session, allow cross-session LLM concurrency
+        # （存储于 _session_locks_dict，由同名 property 懒初始化）
+        self._session_locks_dict: Dict[str, threading.RLock] = {}
+
+    def _get_session_lock(self, session_id: str) -> threading.RLock:
+        """
+        获取（或创建）会话级锁
+        Get (or create) the per-session lock
+
+        Args:
+            session_id: 会话 ID / Session ID
+
+        Returns:
+            该会话专属的可重入锁 / Reentrant lock dedicated to this session
+        """
+        with self._lock:
+            if session_id not in self._session_locks:
+                self._session_locks[session_id] = threading.RLock()
+            return self._session_locks[session_id]
+
+    @property
+    def _session_locks(self) -> Dict[str, threading.RLock]:
+        """
+        会话级锁字典（懒初始化）
+        Per-session lock dict (lazy initialization)
+
+        兼容绕过 __init__ 构造的实例（如测试中的 __new__），避免 AttributeError。
+        Compatible with instances built without __init__ (e.g. __new__ in tests).
+        """
+        if "_session_locks_dict" not in self.__dict__:
+            with self._lock:
+                if "_session_locks_dict" not in self.__dict__:
+                    self.__dict__["_session_locks_dict"] = {}
+        return self.__dict__["_session_locks_dict"]
 
     def _resolve_top_k(
         self,
@@ -366,9 +401,11 @@ class ChatPipeline:
             if session_id is not None:
                 self.memories.pop(session_id, None)
                 self.memory_configs.pop(session_id, None)
+                self._session_locks.pop(session_id, None)
             else:
                 self.memories.clear()
                 self.memory_configs.clear()
+                self._session_locks.clear()
 
     def chat_with_memory(
         self,
@@ -391,14 +428,25 @@ class ChatPipeline:
 
         Returns:
             dict: 对话结果，包含 question, scene, answer, sources / Conversation result containing question, scene, answer, sources
+
+        Note:
+            并发语义：同一 session_id 内串行（保证历史顺序），不同 session 可并发执行检索与 LLM 调用。
+            Concurrency: serialized within a session (history ordering), different sessions run
+            retrieval and LLM invocation concurrently.
         """
 
+        # 全局锁仅保护记忆字典的短临界区；检索与 LLM 调用在会话级锁内执行，
+        # 避免跨会话串行化吞吐瓶颈
+        # Global lock guards only short dict critical sections; retrieval and LLM run
+        # under the per-session lock to avoid cross-session serialization
         with self._lock:
             # 如果没有记忆，创建一个新的
             if session_id not in self.memories:
                 self.create_memory(session_id)
 
             memory = self.memories[session_id]
+
+        with self._get_session_lock(session_id):
 
             # 1. 执行场景化检索
             contexts, source_fields = self.scene_aware_retriever.retrieve(

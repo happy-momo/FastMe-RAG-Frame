@@ -60,9 +60,9 @@ class ManualSplitter(BaseSplitter):
 
         # 设备型号匹配模式
         self.device_model_patterns = [
-            re.compile(r"设备型号 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"产品型号 [：:\s]*([A-Za-z0-9\-_]+)"),
-            re.compile(r"型号规格 [：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"设备型号[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"产品型号[：:\s]*([A-Za-z0-9\-_]+)"),
+            re.compile(r"型号规格[：:\s]*([A-Za-z0-9\-_]+)"),
             re.compile(r"Model[：:\s]*([A-Za-z0-9\-_]+)", re.IGNORECASE),
         ]
 
