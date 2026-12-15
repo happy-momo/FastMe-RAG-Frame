@@ -8,7 +8,27 @@ description = "Manufacturing-specific, pluggable RAG framework (FastMe RAG)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "gail peng" }]
+authors = [{ name = "happy-momo", email = "962992787@qq.com" }]
+keywords = [
+    "rag", "retrieval-augmented-generation", "manufacturing", "langchain",
+    "chroma", "faiss", "llm", "knowledge-base", "industrial-ai",
+    "fault-diagnosis", "chinese-nlp", "vector-database",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Text Processing :: Indexing",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+]
 dependencies = [
     "langchain-classic==1.0.8",
     "langchain-core>=1.0.0",
@@ -29,6 +49,12 @@ dependencies = [
     "pydantic==2.13.4",
 ]
 dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/happy-momo/FastMe-RAG-Frame"
+Documentation = "https://github.com/happy-momo/FastMe-RAG-Frame/tree/frame-0.2/docs"
+Changelog = "https://github.com/happy-momo/FastMe-RAG-Frame/blob/frame-0.2/CHANGELOG.md"
+"Bug Tracker" = "https://github.com/happy-momo/FastMe-RAG-Frame/issues"
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
@@ -51,6 +77,10 @@ exclude = ["tests*", "examples*", "docs*", "backend*", "frontend*"]
 
 [tool.setuptools]
 py-modules = ["app_factory"]
+
+[tool.setuptools.package-data]
+# YAML 配置必须随 wheel 分发，否则 pip 安装后 FastMeRAG() 无法初始化
+config = ["*.yaml"]
 
 [tool.setuptools_scm]
 fallback_version = "0.1.0"

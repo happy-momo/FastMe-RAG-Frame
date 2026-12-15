@@ -1,0 +1,59 @@
+name: "🐛 Bug 报告 / Bug Report"
+description: "报告一个可复现的问题 / Report a reproducible problem"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量提供最小复现，中英均可。
+        Thanks for reporting! A minimal reproduction helps a lot. Chinese or English both welcome.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述 / What happened?
+      description: 实际行为 vs 期望行为 / Actual vs expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 最小复现 / Minimal reproduction
+      description: 代码片段或操作步骤（请脱敏 API Key）/ Code snippet or steps (redact API keys)
+      render: python
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块 / Affected area
+      options:
+        - splitters（拆解器）
+        - manufacturing（元数据抽取）
+        - vector_stores（Chroma / FAISS）
+        - retrievers / routers（检索与场景路由）
+        - chat_pipeline（问答 / 记忆 / 流式）
+        - config（配置加载与校验）
+        - adapters（文档加载 / Prompt）
+        - other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: "`python -c \"import app_factory; print(app_factory.__version__)\"`"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境 / Environment
+      description: OS + Python 版本 / OS + Python version, e.g. Windows 11 / Python 3.11
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / Logs
+      description: 相关报错栈（可设 log_level=DEBUG）/ Relevant traceback (log_level=DEBUG helps)
+      render: text

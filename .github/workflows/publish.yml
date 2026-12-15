@@ -1,0 +1,135 @@
+# PyPI 发布工作流：推送 v* tag 触发
+# Publish workflow: triggered by pushing a v* tag
+#
+# 一次性准备 / One-time setup:
+#   1. https://pypi.org 注册账号，创建项目 fastme-rag 的 Trusted Publisher
+#      (Account settings -> Publishing -> Add pending publisher):
+#      Owner: happy-momo | Repository: FastMe-RAG-Frame
+#      Workflow: publish.yml | Environment: pypi
+#      —— 使用 OIDC 可信发布，无需任何 API Token / OIDC trusted publishing, no API token needed.
+#   2. 配置完成后，在仓库 Settings -> Secrets and variables -> Actions -> Variables
+#      新建变量 PYPI_PUBLISH = true，之后的 tag 推送才会真正发布 PyPI。
+#      After setup, add repository variable PYPI_PUBLISH = true to enable publishing.
+#   3. （备选）若不用 Trusted Publisher，可在仓库 Secrets 配置 PYPI_API_TOKEN，
+#      并把下方 publish job 的 password 改为 ${{ secrets.PYPI_API_TOKEN }}、删除 permissions.id-token。
+#
+# 发布流程 / Release flow:
+#   git tag -a v0.2.0 -m "..." && git push origin v0.2.0
+#   -> build（校验版本与 tag 一致 + twine check）-> 发布 PyPI -> 创建 GitHub Release（附 wheel/sdist）
+
+name: Publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    name: Build & verify distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # setuptools-scm 需要完整历史与 tag / full history + tags for setuptools-scm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build sdist & wheel
+        run: |
+          python -m pip install build twine
+          python -m build
+
+      - name: Verify version matches tag
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          WHEEL_VERSION=$(ls dist/*.whl | sed -E 's|dist/fastme_rag-([0-9.]+)-.*|\1|')
+          echo "tag=$TAG_VERSION wheel=$WHEEL_VERSION"
+          if [ "$TAG_VERSION" != "$WHEEL_VERSION" ]; then
+            echo "::error::Wheel version ($WHEEL_VERSION) != tag ($TAG_VERSION)"
+            exit 1
+          fi
+
+      - name: Verify packaged resources & metadata
+        run: |
+          python -m twine check dist/*
+          python - <<'EOF'
+          import glob, zipfile
+          whl = glob.glob("dist/*.whl")[0]
+          names = zipfile.ZipFile(whl).namelist()
+          required = ["config/scenes.yaml", "config/prompt_templates.yaml",
+                      "config/field_labels.yaml", "config/metadata_rules.yaml",
+                      "app_factory.py"]
+          missing = [r for r in required if r not in names]
+          assert not missing, f"wheel missing required files: {missing}"
+          print("wheel resource check OK:", len(names), "files")
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    # 未配置 PyPI Trusted Publisher 时自动跳过（不阻塞 GitHub Release）
+    # Skipped until PyPI Trusted Publisher is configured (does not block GitHub Release)
+    if: ${{ vars.PYPI_PUBLISH == 'true' }}
+    permissions:
+      id-token: write # OIDC 可信发布 / trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: Create GitHub Release
+    needs: build
+    if: ${{ always() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Resolve release notes
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          # 优先使用人工润色的双语 Notes（含 GIF），否则从 CHANGELOG 提取对应版本段落
+          # Prefer curated bilingual notes (with GIF); fall back to the CHANGELOG section
+          if [ -f "docs/release-notes/${GITHUB_REF_NAME}.md" ]; then
+            cp "docs/release-notes/${GITHUB_REF_NAME}.md" RELEASE_NOTES.md
+          else
+            awk -v ver="$VERSION" '
+              $0 ~ "^## \\[" ver "\\]" {found=1; next}
+              found && /^## \[/ {exit}
+              found {print}
+            ' CHANGELOG.md > RELEASE_NOTES.md
+          fi
+          if [ ! -s RELEASE_NOTES.md ]; then
+            echo "Release ${GITHUB_REF_NAME} — see CHANGELOG.md for details." > RELEASE_NOTES.md
+          fi
+          head -5 RELEASE_NOTES.md
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "FastMe RAG $GITHUB_REF_NAME" \
+            --notes-file RELEASE_NOTES.md \
+            dist/*

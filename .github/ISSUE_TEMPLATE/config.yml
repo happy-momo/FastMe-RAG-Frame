@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 提问与讨论 / Questions & Discussions
+    url: https://github.com/happy-momo/FastMe-RAG-Frame/discussions
+    about: 用法提问、选型咨询、案例分享请走 Discussions / Usage questions, design talks and show-and-tell
+  - name: 🔒 安全漏洞 / Security vulnerability
+    url: https://github.com/happy-momo/FastMe-RAG-Frame/security/advisories/new
+    about: 请勿公开提 issue，参见 SECURITY.md / Do NOT open a public issue, see SECURITY.md
+  - name: 📖 文档 / Documentation
+    url: https://github.com/happy-momo/FastMe-RAG-Frame/tree/frame-0.2/docs
+    about: 快速开始 / 架构 / API 参考 / 开发者指南（中英双语）

@@ -1,0 +1,10 @@
+# 确保非 Python 资源进入 sdist / wheel
+# Ensure non-Python resources are shipped in sdist / wheel
+include LICENSE
+include README.md
+include README_EN.md
+include .env.example
+recursive-include config *.yaml
+recursive-include docs *.md
+prune docs/assets
+global-exclude __pycache__ *.pyc
